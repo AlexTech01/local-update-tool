@@ -10,7 +10,7 @@ bool labLogOpen(void) {
     mkdir("sdmc:/switch", 0777);
     mkdir("sdmc:/switch/local-update-tool", 0777);
     s_log = fopen("sdmc:/switch/local-update-tool/diagnostics.log", "w");
-    labLog("=== Local Update Tool 1.0.0: custom coordinator / native game receive-install ===");
+    labLog("=== Local Update Tool 1.1.0: custom coordinator / native game receive-install ===");
     labLog("System tick frequency=%llu Hz",(unsigned long long)armGetSystemTickFreq());
     return s_log != NULL;
 }

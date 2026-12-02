@@ -7,6 +7,7 @@
 #include "donor_version.h"
 #include "lab_log.h"
 #include "launch_version.h"
+#include "patch_system_version.h"
 #include <arpa/inet.h>
 #include <errno.h>
 #include <fcntl.h>
@@ -25,7 +26,7 @@ _Static_assert(sizeof(NsApplicationDeliveryInfo)==LabDeliveryRecordSize,"Native 
 static Service *s_room_sm;
 Result __real_smGetServiceWrapper(Service *out, SmServiceName name);
 Result __wrap_smGetServiceWrapper(Service *out, SmServiceName name) {
-    const char *const names[] = {"ldn:s", "bsd:s", "avm"};
+    const char *const names[] = {"ldn:s", "bsd:s", "avm", "ncm"};
     if (s_room_sm) {
         for (unsigned i = 0; i < sizeof(names) / sizeof(*names); i++)
             if (smServiceNamesAreEqual(name, smEncodeName(names[i])))
@@ -39,7 +40,8 @@ typedef struct {
     NsRequestServerStopper stopper;
     bool stopper_open, ldn_ready, ap_open, network_created, sockets_ready;
     bool older_update;
-    Result launch_reset_result;
+    Result launch_reset_result, patch_system_version_result;
+    unsigned adjusted_patch_count;
     int listener, peer;
     u64 application_id, frame_deadline, sender_deadline, join_deadline;
     u64 next_link_check,completion_at;
@@ -74,6 +76,8 @@ static void fail(const char *text) {
        install. Keep the receiver outcome separate from session reporting. */
     bool installed=s_room.receiver.status.phase==LabReceive_Installed;
     if (!installed) message(text);
+    else if (R_FAILED(s_room.patch_system_version_result))
+        message("Game update installed. Couldn't adjust its firmware requirement. See log.");
     else if (R_FAILED(s_room.launch_reset_result))
         message("Game update installed. Launch version reset failed. See log.");
     else message("Game installed. Donor session ended; see log.");
@@ -684,6 +688,10 @@ void labGameRoomPoll(void) {
             s_room.status.phase = LabGameRoom_Committing;
             message("Installing game update...");
         } else if (receive->phase == LabReceive_Installed) {
+            s_room.patch_system_version_result = labAdjustPatchSystemVersion(s_room.application_id,
+                s_room.expected_keys, s_room.expected_key_count, &s_room.adjusted_patch_count);
+            labLogResult("Adjust installed Patch firmware requirement", s_room.patch_system_version_result);
+            labLog("Patched firmware requirement on %u installed records", s_room.adjusted_patch_count);
             if (s_room.older_update) {
                 s_room.launch_reset_result = labResetLaunchVersion(s_room.application_id);
                 labLogResult("Reset selected game's launch version after older update", s_room.launch_reset_result);
@@ -701,11 +709,6 @@ void labGameRoomPoll(void) {
             s_room.completion_at=armGetSystemTick()+armNsToTicks(500000000);
             labLog("Game committed; final roster sent; waiting native 500 ms before completion");
             message("Game installed. Finishing donor session...");
-            NsApplicationContentMetaStatus entries[32]; s32 count = 0;
-            Result rc = nsListApplicationContentMetaStatus(s_room.application_id, 0, entries, 32, &count);
-            labLogResult("NS list installed content after commit", rc);
-            if (R_SUCCEEDED(rc) && count >= 0 && count <= 32)
-                labLogBytes("Installed content meta status", entries, count * sizeof(*entries));
         } else if (receive->phase == LabReceive_Failed) fail("Game receive/install failed. See log.");
     }
     if(s_room.status.phase==LabGameRoom_Finishing && armGetSystemTick()>=s_room.completion_at) {
@@ -717,8 +720,12 @@ void labGameRoomPoll(void) {
             return;
         }
         s_room.status.phase=LabGameRoom_Done;
-        if (R_FAILED(s_room.launch_reset_result))
+        if (R_FAILED(s_room.patch_system_version_result))
+            message("Game update installed. Couldn't adjust its firmware requirement. See log.");
+        else if (R_FAILED(s_room.launch_reset_result))
             message("Game update installed. Launch version reset failed. See log.");
+        else if (s_room.adjusted_patch_count)
+            message("Game update installed. Patch firmware requirement lowered.");
         else if (s_room.older_update)
             message("Game update installed. Launch version reset.");
         else message("Game update installed. Firmware not requested.");

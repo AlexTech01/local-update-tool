@@ -17,6 +17,11 @@ static unsigned send_key_queries;
 static unsigned avm_updates, ns_updates;
 static bool avm_open, manager_open;
 static Result commit_rc, ns_update_rc;
+static const u32 installed_system = UINT32_C(0x5c010000);
+static u8 installed_meta[56];
+static unsigned ncm_sets, ncm_commits;
+static bool ncm_open, db_open, ncm_commit_fails, ncm_readback_mismatch, ambiguous_storage;
+static u8 meta_storage;
 static u32 local_version,donor_version;
 static Result self_compare_rc;
 static unsigned vendor_options,reuse_options;
@@ -132,7 +137,76 @@ void asyncResultClose(AsyncResult *a) {
     assert(a->s.active);if(!async_ready)cancels++;received_task=false;a->s.active=false;
 }
 Result nsListApplicationContentMetaStatus(u64 app,s32 index,NsApplicationContentMetaStatus *out,s32 cap,s32 *total) {
-    assert(app==test_app && !index && out && cap==32);*total=0;return 0;
+    assert(app==test_app && !index && out && cap==32 && commits == 1 && !commit_rc);
+    out[0] = (NsApplicationContentMetaStatus){.meta_type=0x81, .storageID=meta_storage,
+        .version=donor_version, .application_id=test_app | 0x800};
+    *total = 1;
+    if (ambiguous_storage) {
+        out[1] = out[0];
+        out[1].storageID = NcmStorageId_BuiltInUser;
+        *total = 2;
+    }
+    return 0;
+}
+Result nsGetSystemDeliveryInfo(NsSystemDeliveryInfo *system) {
+    assert(commits == 1 && !commit_rc);
+    system->data.system_update_version = installed_system;
+    return 0;
+}
+Result ncmInitialize(void) {
+    assert(commits == 1 && !commit_rc && !ncm_open);
+    ncm_open = true;
+    return 0;
+}
+void ncmExit(void) {
+    assert(ncm_open && !db_open);
+    ncm_open = false;
+}
+Result ncmOpenContentMetaDatabase(NcmContentMetaDatabase *db, NcmStorageId storage) {
+    assert(ncm_open && !db_open && storage == meta_storage);
+    assert(storage == NcmStorageId_SdCard || storage == NcmStorageId_BuiltInUser);
+    db->s.active = db_open = true;
+    return 0;
+}
+void ncmContentMetaDatabaseClose(NcmContentMetaDatabase *db) {
+    assert(ncm_open && db_open && db->s.active);
+    db->s.active = db_open = false;
+}
+static void verifyMetaKey(NcmContentMetaDatabase *db, const NcmContentMetaKey *key) {
+    assert(ncm_open && db_open && db->s.active);
+    assert(key->type == 0x81 && key->version == donor_version && key->id == (test_app | 0x800));
+}
+Result ncmContentMetaDatabaseGetRequiredSystemVersion(NcmContentMetaDatabase *db, u32 *version, const NcmContentMetaKey *key) {
+    verifyMetaKey(db, key);
+    *version = labReadLe32(installed_meta + 16);
+    if (ncm_readback_mismatch && ncm_commits == 1) ++*version;
+    return 0;
+}
+Result ncmContentMetaDatabaseGetSize(NcmContentMetaDatabase *db, u64 *size, const NcmContentMetaKey *key) {
+    verifyMetaKey(db, key);
+    *size = sizeof(installed_meta);
+    return 0;
+}
+Result ncmContentMetaDatabaseGet(NcmContentMetaDatabase *db, const NcmContentMetaKey *key, u64 *size, void *out, u64 capacity) {
+    verifyMetaKey(db, key);
+    assert(capacity == sizeof(installed_meta));
+    memcpy(out, installed_meta, sizeof(installed_meta));
+    *size = sizeof(installed_meta);
+    return 0;
+}
+Result ncmContentMetaDatabaseSet(NcmContentMetaDatabase *db, const NcmContentMetaKey *key, const void *record, u64 size) {
+    verifyMetaKey(db, key);
+    assert(size == sizeof(installed_meta));
+    assert(!memcmp(record, installed_meta, 16));
+    assert(!memcmp((const u8 *)record + 20, installed_meta + 20, sizeof(installed_meta) - 20));
+    memcpy(installed_meta, record, sizeof(installed_meta));
+    ++ncm_sets;
+    return 0;
+}
+Result ncmContentMetaDatabaseCommit(NcmContentMetaDatabase *db) {
+    assert(ncm_open && db_open && db->s.active);
+    ++ncm_commits;
+    return ncm_commit_fails && ncm_commits == 1 ? 0x1234 : 0;
 }
 Result ldnSetAdvertiseData(const void *data,size_t size) {assert(size==256);memcpy(advertisement,data,size);return 0;}
 Result ldnSetStationAcceptPolicy(int policy) {assert(policy==LdnAcceptPolicy_AlwaysReject);return 0;}
@@ -185,6 +259,16 @@ static void setup(void) {
     avm_updates=ns_updates=0;
     commit_rc=ns_update_rc=0;
     assert(!avm_open && !manager_open);
+    assert(!ncm_open && !db_open);
+    ncm_sets = ncm_commits = 0;
+    ncm_commit_fails = ncm_readback_mismatch = ambiguous_storage = false;
+    meta_storage = NcmStorageId_SdCard;
+    memset(installed_meta, 0, sizeof(installed_meta));
+    installed_meta[0] = 24;
+    installed_meta[2] = 1;
+    labWriteLe64(installed_meta + 8, test_app);
+    memcpy(installed_meta + 16, &installed_system, sizeof(installed_system));
+    memset(installed_meta + 32, 0x5a, 24);
     send_key_queries=0;local_version=donor_version=0x40000;self_compare_rc=0;
     sender_log_size=reply_log_size=0;sender_log[0]=0;memset(reply_log,0,sizeof(reply_log));
     linked_peer=0xa9fe0102;vendor_options=reuse_options=0;
@@ -358,14 +442,14 @@ static void olderDonor(void) {
         assert(s_room.status.phase == LabGameRoom_Committing && !commits && !avm_updates && !ns_updates);
         if (scenario == 0) {
             labGameRoomClose();
-            assert(!commits && !avm_updates && !ns_updates);
+            assert(!commits && !avm_updates && !ns_updates && !ncm_sets);
             continue;
         }
         if (scenario == 1) commit_rc=0x6cc10;
         if (scenario == 2) ns_update_rc=0x1234;
         labGameRoomPoll();
         if (scenario == 1) {
-            assert(s_room.status.phase == LabGameRoom_Failed && commits == 1 && !avm_updates && !ns_updates);
+            assert(s_room.status.phase == LabGameRoom_Failed && commits == 1 && !avm_updates && !ns_updates && !ncm_sets);
             continue;
         }
         assert(s_room.status.phase == LabGameRoom_Finishing && commits == 1);
@@ -377,9 +461,39 @@ static void olderDonor(void) {
         expectFrames((const u8[]){28},1);
     }
 }
+static void higherFirmwarePatch(void) {
+    enum { Success, CommitFailure, VerifyFailure, WrongOwner, AmbiguousStorage, SystemStorage };
+    const u32 requirement = UINT32_C(0x5c500000);
+    for (unsigned scenario = Success; scenario <= SystemStorage; scenario++) {
+        setup();
+        comparison = 1;
+        memcpy(installed_meta + 16, &requirement, sizeof(requirement));
+        ncm_commit_fails = scenario == CommitFailure;
+        ncm_readback_mismatch = scenario == VerifyFailure;
+        if (scenario == WrongOwner) labWriteLe64(installed_meta + 8, test_app + 0x1000);
+        ambiguous_storage = scenario == AmbiguousStorage;
+        if (scenario == SystemStorage) meta_storage = NcmStorageId_BuiltInSystem;
+        joined();ready();receiving();
+        async_ready = true;
+        labGameRoomPoll();
+        assert(!ncm_sets && !commits);
+        labGameRoomPoll();
+        assert(s_room.status.phase == LabGameRoom_Finishing && commits == 1 && !ncm_open && !db_open);
+        unsigned expected_writes = scenario == Success ? 1 : (scenario <= VerifyFailure ? 2 : 0);
+        assert(ncm_sets == expected_writes && ncm_commits == expected_writes);
+        assert(labReadLe32(installed_meta + 16) == (scenario == Success ? installed_system : requirement));
+        expectFrames((const u8[]){9},1);
+        tick += 500000000;
+        labGameRoomPoll();
+        assert(s_room.status.phase == LabGameRoom_Done);
+        assert(strstr(s_room.status.message, scenario == Success ? "requirement lowered" : "Couldn't adjust"));
+        expectFrames((const u8[]){28},1);
+    }
+}
 int main(void) {
     newerDonor();
     olderDonor();
+    higherFirmwarePatch();
     rejectedSenderReplies();
     acceptedConnection();
     setup();joined();
@@ -390,7 +504,7 @@ int main(void) {
     assert(s_room.status.phase==LabGameRoom_Finishing && commits==1);
     expectFrames((const u8[]){9},1);
     tick+=500000000;labGameRoomPoll();
-    assert(s_room.status.phase==LabGameRoom_Done && requests==1 && commits==1 && !avm_updates && !ns_updates);
+    assert(s_room.status.phase==LabGameRoom_Done && requests==1 && commits==1 && !avm_updates && !ns_updates && !ncm_sets);
     expectFrames((const u8[]){28},1);
     cleanup();setup();comparison=1;joined();ready();
     u8 update[1024];size_t size=joinBody(update,2);handleControl(24,update,size);
@@ -434,5 +548,5 @@ int main(void) {
     setup();joined();close(client_fd);client_fd=-1;labGameRoomPoll();
     assert(s_room.status.open && !s_room.status.peer_joined && s_room.status.phase==LabGameRoom_Waiting);
     cleanup();
-    puts("PASS: coordinator replay, readiness ordering, native install, older patch launch reset, cancellation, firmware rejection and reconnect");
+    puts("PASS: coordinator replay, native install, launch reset, Patch firmware requirement, rollback, firmware rejection and reconnect");
 }

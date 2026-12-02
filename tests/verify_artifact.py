@@ -26,18 +26,18 @@ author = nacp[0x200:0x300].split(b'\0', 1)[0]
 version = nacp[0x3060:0x3070].split(b'\0', 1)[0]
 assert title == b'Local Update Tool', title
 assert author == b'alzxk11', author
-assert version == b'1.0.0', version
+assert version == b'1.1.0', version
 symbols=subprocess.check_output(['aarch64-none-elf-nm','--defined-only',str(elf_path)],text=True)
 names={line.split()[-1] for line in symbols.splitlines() if line.split()}
 required={'labGameRoomOpen','labCheckDonorVersion','labBuildHostAdvertisement','labPatchKeysFromDelivery','labReceiverStart','__wrap_nsRequestReceiveApplication',
-          'nsCommitReceiveApplication','nsVerifyDeliveryProtocolVersion','labResetLaunchVersion','avmPushLaunchVersion'}
+          'nsCommitReceiveApplication','nsVerifyDeliveryProtocolVersion','labResetLaunchVersion','avmPushLaunchVersion',
+          'labAdjustPatchSystemVersion','ncmContentMetaDatabaseSet','ncmContentMetaDatabaseCommit'}
 assert required<=names,required-names
 assert 'nsRequestReceiveApplication' not in names,'Uncorrected SDK receive wrapper linked'
 assert not any(n.startswith('nssu') for n in names),'Firmware update API linked'
 for forbidden in ('nsGetSystemUpdateInterface','lcsOpen','lcsCreateHost','lcsClose','lcsMakeHostConfig',
-                  'captureProfile','ldnmInitialize','labReceiveMetadata','ncmContentStorageRegister',
-                  'ncmContentMetaDatabaseSet','ncmContentMetaDatabaseCommit','esImportTicket'):
+                  'captureProfile','ldnmInitialize','labReceiveMetadata','ncmContentStorageRegister','esImportTicket'):
     assert forbidden not in names,f'Forbidden native coordinator/firmware/direct installer API: {forbidden}'
 assert b'\0lcs\0' not in nro,'Native LCS service name embedded'
-print(f'PASS: {title.decode()} v{version.decode()} by {author.decode()} ({len(nro):,} bytes). Native game APIs present. LCS backend and firmware APIs absent.')
+print(f'PASS: {title.decode()} v{version.decode()} by {author.decode()} ({len(nro):,} bytes). Native game APIs present. LCS backend and firmware install APIs absent.')
 

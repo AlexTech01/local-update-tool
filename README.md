@@ -10,7 +10,7 @@ Homebrew tool for modded Switch 2s running kaiHEN to allow installing game updat
 
 ## Use cases:
 
-- Transferring newer game updates that would normally require a firmware update (these cannot be launched as of right now, but can still be dumped)
+- Transferring (and playing) newer game updates that would normally require a firmware update
 - Transferring older updates (provided you have another console with an older update installed)
 - Transferring Switch 1 update data for games with free Switch 2 updates (also possible with [match-version-unlocker](https://github.com/Knight1/match-version-unlocker))
 

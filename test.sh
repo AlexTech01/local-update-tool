@@ -44,7 +44,7 @@ cc -std=c11 -Wall -Wextra -Werror -I"$project_dir/include" \
 cc -std=c11 -Wall -Wextra -Werror -I"$project_dir/tests/fakes" -I"$project_dir/include" \
     "$project_dir/source/delivery_wire.c" "$project_dir/source/host_profile.c" \
     "$project_dir/source/game_receiver.c" "$project_dir/source/donor_version.c" \
-    "$project_dir/source/launch_version.c" \
+    "$project_dir/source/launch_version.c" "$project_dir/source/patch_system_version.c" \
     "$project_dir/tests/test_room.c" -o "$test_dir/room"
 "$test_dir/room"
 cc -std=c11 -Wall -Wextra -Werror -I"$project_dir/tests/fakes" -I"$project_dir/include" \

@@ -236,7 +236,7 @@ static void drawPlayerName(const char *text) {
     name[length]=0;printf("%s",visible?name:"Switch");
 }
 static void draw(void) {
-    printf("\x1b[2J\x1b[HLocal Update Tool 1.0.0\n\n");
+    printf("\x1b[2J\x1b[HLocal Update Tool 1.1.0\n\n");
     if(s_title_count) {
         printf("Game %u / %d\n%s (%016llX)\n\n",s_selected+1,s_title_count,
             s_title_name[0]?s_title_name:"Unknown title",(unsigned long long)s_titles[s_selected].application_id);

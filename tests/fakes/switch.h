@@ -16,7 +16,8 @@ typedef struct {Handle handle;bool autoclear;} Event;
 typedef struct { Service s; Event event; } AsyncResult;
 typedef struct { u64 id; u32 version; uint8_t type, install_type; uint16_t pad; } NcmContentMetaKey;
 typedef int NcmStorageId;
-enum { NcmContentMetaType_Patch=0x81, NcmStorageId_Any=6, Module_Libnx=345, LibnxError_BadInput=11,
+enum { NcmContentMetaType_Patch=0x81, NcmStorageId_BuiltInSystem=3, NcmStorageId_BuiltInUser=4,
+    NcmStorageId_SdCard=5, NcmStorageId_Any=6, Module_Libnx=345, LibnxError_BadInput=11,
     LibnxError_OutOfMemory=12, LibnxError_IoError=13 };
 #define MAKERESULT(m,d) ((Result)((m)|((d)<<9)))
 #define KERNELRESULT(d) 0xea01u
@@ -63,9 +64,14 @@ void serviceClose(Service *);
 typedef u64 SmServiceName;
 SmServiceName smEncodeName(const char *);
 bool smServiceNamesAreEqual(SmServiceName,SmServiceName);
-typedef struct {u8 data[0x100];} NsSystemDeliveryInfo;
+typedef struct {struct {u8 prefix[12]; u32 system_update_version; u8 rest[0xf0];} data;} NsSystemDeliveryInfo;
 typedef struct {Service s;} NsRequestServerStopper;
-typedef struct {u8 data[32];} NsApplicationContentMetaStatus;
+typedef struct {u8 meta_type, storageID, rights_check, reserved; u32 version; u64 application_id;} NsApplicationContentMetaStatus;
+typedef struct {u16 extended_header_size, content_count, content_meta_count; u8 attributes, storage_id;} NcmContentMetaHeader;
+typedef struct {u64 application_id; u32 required_system_version, extended_data_size; u8 reserved[8];} NcmPatchMetaExtendedHeader;
+typedef struct {u8 data[24];} NcmContentInfo;
+typedef struct {u8 data[16];} NcmContentMetaInfo;
+typedef struct {Service s;} NcmContentMetaDatabase;
 typedef int NsApplicationControlSource;
 enum {NsApplicationControlSource_Storage=0};
 Result nsGetApplicationDeliveryInfo(NsApplicationDeliveryInfo *,s32,u64,u32,s32 *);
@@ -76,6 +82,16 @@ Result nsVerifyDeliveryProtocolVersion(const NsSystemDeliveryInfo *);
 Result nsGetRequestServerStopper(NsRequestServerStopper *);
 void nsRequestServerStopperClose(NsRequestServerStopper *);
 Result nsListApplicationContentMetaStatus(u64,s32,NsApplicationContentMetaStatus *,s32,s32 *);
+Result nsGetSystemDeliveryInfo(NsSystemDeliveryInfo *);
+Result ncmInitialize(void);
+void ncmExit(void);
+Result ncmOpenContentMetaDatabase(NcmContentMetaDatabase *, NcmStorageId);
+void ncmContentMetaDatabaseClose(NcmContentMetaDatabase *);
+Result ncmContentMetaDatabaseGetRequiredSystemVersion(NcmContentMetaDatabase *, u32 *, const NcmContentMetaKey *);
+Result ncmContentMetaDatabaseGetSize(NcmContentMetaDatabase *, u64 *, const NcmContentMetaKey *);
+Result ncmContentMetaDatabaseGet(NcmContentMetaDatabase *, const NcmContentMetaKey *, u64 *, void *, u64);
+Result ncmContentMetaDatabaseSet(NcmContentMetaDatabase *, const NcmContentMetaKey *, const void *, u64);
+Result ncmContentMetaDatabaseCommit(NcmContentMetaDatabase *);
 typedef int LdnState;
 typedef int LdnProtocol;
 enum {LdnState_None=0,LdnState_AccessPointCreated=3,LdnServiceType_System=1,

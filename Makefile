@@ -4,7 +4,7 @@ include $(DEVKITPRO)/libounce/switch2_rules
 TARGET := local-update-tool
 APP_TITLE := Local Update Tool
 APP_AUTHOR := alzxk11
-APP_VERSION := 1.0.0
+APP_VERSION := 1.1.0
 ARCH := $(SWITCH2_CPU) -mtp=soft -fPIE
 CFLAGS := -std=gnu11 -g -O2 -Wall -Wextra -Werror -ffunction-sections -fdata-sections $(ARCH) \
           -Iinclude -I$(LIBNX)/include -I$(PORTLIBS)/include
