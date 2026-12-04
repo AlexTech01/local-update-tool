@@ -21,6 +21,9 @@ for filename, data in [('valid.nacp', table), ('short.nacp', table[:0x3000]),
     (root / filename).write_bytes(nacp)
 PY
 cc -std=c11 -Wall -Wextra -Werror -I"$project_dir/include" \
+    "$project_dir/source/console_font.c" "$project_dir/tests/test_console_font.c" -o "$test_dir/console_font"
+"$test_dir/console_font"
+cc -std=c11 -Wall -Wextra -Werror -I"$project_dir/include" \
     "$project_dir/source/title_name.c" "$project_dir/tests/test_title_name.c" -lz -o "$test_dir/title"
 "$test_dir/title" "$test_dir/valid.nacp" "$test_dir/short.nacp" "$test_dir/long.nacp" "$test_dir/empty.nacp"
 cc -std=c11 -Wall -Wextra -Werror -I"$project_dir/include" \
